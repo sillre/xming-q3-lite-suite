@@ -103,6 +103,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private TextView clockView;
     private TextView metaView;
+    private TextView screenModeBtn;
     private TextView hiddenBtn;
     private TextView modeBanner;
     private GridLayout gridLayout;
@@ -273,6 +274,8 @@ public class MainActivity extends Activity {
 
         actions.addView(makePillButton("投屏", v -> openCast()));
         actions.addView(makePillButton("HDMI", v -> openHdmi()));
+        screenModeBtn = makePillButton("床上大屏", v -> showScreenModeMenu());
+        actions.addView(screenModeBtn);
         actions.addView(makePillButton("校正/画质", v -> showProjectorMenu()));
         actions.addView(makePillButton("清理", v -> cleanMemory()));
         hiddenBtn = makePillButton("隐藏管理", v -> {
@@ -363,6 +366,9 @@ public class MainActivity extends Activity {
             long availMb = getAvailMemMb();
             metaView.setText(dateFmt.format(now) + "   ·   可用内存 " + availMb + " MB");
         }
+        if (screenModeBtn != null) {
+            screenModeBtn.setText(OverscanHelper.isChairActive(this) ? "模式:椅子" : "模式:床上");
+        }
     }
 
     private long getAvailMemMb() {
@@ -383,6 +389,46 @@ public class MainActivity extends Activity {
         if (launchComponent("com.formovie.tvinput", "com.formovie.tvinput.MainActivity")) return;
         if (launchPackage("com.formovie.tvinput")) return;
         Toast.makeText(this, "未找到 HDMI 入口", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showScreenModeMenu() {
+        boolean isChair = OverscanHelper.isChairActive(this);
+        int[] c = OverscanHelper.getChairRect(this);
+        int chairPct = Math.round((OverscanHelper.SCREEN_W - c[0] - c[2]) * 100f / OverscanHelper.SCREEN_W);
+        String[] items = new String[]{
+                (isChair ? "   " : "✓ ") + "床上模式（原始最大屏幕）",
+                (isChair ? "✓ " : "   ") + "椅子模式（已记忆 · 约 " + chairPct + "% 小屏）",
+                "🎛️ 实时调整「椅子模式」大小与位置（自动记忆）",
+                "🔄 重置「椅子模式」为默认 72% 居中"
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("投影画面模式（自动记忆）")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        if (OverscanHelper.applyBedMode(this)) {
+                            updateHeaderInfo();
+                            Toast.makeText(this, "已切换到：床上模式（最大原始画面）", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
+                        }
+                    } else if (which == 1) {
+                        if (OverscanHelper.applyChairMode(this)) {
+                            updateHeaderInfo();
+                            Toast.makeText(this, "已切换到：椅子模式（已记忆小屏）", Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
+                        }
+                    } else if (which == 2) {
+                        startActivity(new Intent(this, ScreenAdjustActivity.class));
+                    } else if (which == 3) {
+                        OverscanHelper.saveChairRect(this, OverscanHelper.DEF_L, OverscanHelper.DEF_T, OverscanHelper.DEF_R, OverscanHelper.DEF_B);
+                        if (OverscanHelper.isChairActive(this)) {
+                            OverscanHelper.applyChairMode(this);
+                        }
+                        Toast.makeText(this, "已重置椅子模式为默认 72% 居中", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
     }
 
     private void showProjectorMenu() {
