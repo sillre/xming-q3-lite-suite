@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">极简桌面</string>
+    <string name="service_label">极简桌面主页接管</string>
+    <string name="service_desc">仅在按下主页键进入系统空白主页时自动拉起极简桌面，不拦截任何遥控器按键（零音量延迟）。</string>
+</resources>

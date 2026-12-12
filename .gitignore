@@ -1,0 +1,8 @@
+release_assets/
+*.apk
+*.zip
+*.keystore
+*.jks
+build/
+.DS_Store
+Thumbs.db
