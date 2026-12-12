@@ -9,7 +9,7 @@ adb connect $target
 Start-Sleep -Seconds 2
 
 $apks = @(
-    "1_LiteHome-v1.0-xming-q3.apk",
+    "1_LiteHome-v1.1-xming-q3.apk",
     "2_SimpleLive-TV-ColorEnhance-v1.27.12-v7a.apk",
     "3_FongMi-TVBox-v5.9.3-leanback-v7a.apk"
 )

@@ -9,12 +9,9 @@ adb connect $target
 Start-Sleep -Seconds 2
 
 # Strictly non-essential bloatware only.
-# Keeps casting (AirPlayer/Miracast/hpplay/videoplayer), IME (Sogou), keystone, autofocus, imaging, HDMI, Bluetooth, Settings 100% untouched.
+# Keeps casting (AirPlayer/Miracast/hpplay/videoplayer), Mi Home IoT (smart-home automation),
+# IME (Sogou), keystone, autofocus, imaging, HDMI, Bluetooth, Settings 100% untouched.
 $pkgs = @(
-    "cn.formovie.fengos.iot",
-    "com.xiaomi.smarthome.tv",
-    "com.xiaomi.account",
-    "com.xiaomi.account.auth",
     "com.formovie.devicestat",
     "com.formovie.apps.update",
     "cn.formovie.fengos.assist",
@@ -27,6 +24,12 @@ $pkgs = @(
     "com.mstar.android.media.tests",
     "fusion.android.tv.demo",
     "com.shafa.market"
+    # Optional: ONLY uncomment the 4 lines below if you do NOT use Mi Home (米家) smart-home automations
+    # (disabling them stops the projector from reporting power-on state to Mi Home!):
+    # "cn.formovie.fengos.iot",
+    # "com.xiaomi.smarthome.tv",
+    # "com.xiaomi.account",
+    # "com.xiaomi.account.auth"
 )
 
 foreach ($p in $pkgs) {
