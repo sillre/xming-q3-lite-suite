@@ -166,9 +166,9 @@ public class ScreenAdjustActivity extends Activity {
 
     private void saveAndFinish() {
         OverscanHelper.saveChairRect(this, curL, curT, curR, curB);
-        OverscanHelper.setActiveMode(this, true);
+        OverscanHelper.applyChairMode(this);
         saved = true;
-        Toast.makeText(this, "已永久保存「椅子小屏」模板！", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已永久保存「椅子小屏」模板并等比缩放！", Toast.LENGTH_SHORT).show();
         finish();
     }
 
@@ -275,8 +275,13 @@ public class ScreenAdjustActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (!saved) {
-            OverscanHelper.applyOverscanRaw(origL, origT, origR, origB);
-            OverscanHelper.setActiveMode(this, origWasChair);
+            if (origWasChair) {
+                OverscanHelper.applyOverscanRaw(origL, origT, origR, origB);
+                OverscanHelper.applyDensityRaw(OverscanHelper.computeScaledDensity(origL, origT, origR, origB));
+                OverscanHelper.setActiveMode(this, true);
+            } else {
+                OverscanHelper.applyBedMode(this);
+            }
             Toast.makeText(this, "已取消调节并恢复原画面", Toast.LENGTH_SHORT).show();
         }
         super.onBackPressed();

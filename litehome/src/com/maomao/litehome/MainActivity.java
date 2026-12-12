@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     }
 
     private SharedPreferences prefs;
+    private LinearLayout rootLayout;
     private TextView clockView;
     private TextView metaView;
     private TextView screenModeBtn;
@@ -108,6 +109,7 @@ public class MainActivity extends Activity {
     private TextView modeBanner;
     private GridLayout gridLayout;
     private ScrollView scrollView;
+    private int lastRenderedWidth = 0;
 
     private final List<AppEntry> allApps = new ArrayList<>();
     private final Map<String, Bitmap> imageCache = new HashMap<>();
@@ -139,6 +141,7 @@ public class MainActivity extends Activity {
     };
 
     public static volatile int lastTaskId = -1;
+    private static volatile boolean pendingFocusTrigger = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -164,6 +167,14 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         updateHeaderInfo();
+        if (pendingFocusTrigger) {
+            pendingFocusTrigger = false;
+            mainHandler.postDelayed(this::triggerFocusUi, 350);
+        }
+        int curVisW = getEffectiveWidthPx();
+        if (curVisW > 0 && curVisW != lastRenderedWidth && !allApps.isEmpty()) {
+            renderGrid();
+        }
         if (!receiversRegistered) {
             IntentFilter tf = new IntentFilter();
             tf.addAction(Intent.ACTION_TIME_TICK);
@@ -224,12 +235,19 @@ public class MainActivity extends Activity {
     }
 
     private void buildRootUi() {
-        LinearLayout root = new LinearLayout(this);
+        rootLayout = new LinearLayout(this);
+        LinearLayout root = rootLayout;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#0D0F14"));
-        root.setPadding(dp(36), dp(22), dp(36), dp(16));
+        root.setPadding(dp(28), dp(18), dp(28), dp(14));
         root.setClipChildren(false);
         root.setClipToPadding(false);
+        root.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int newW = right - left;
+            if (newW > 0 && newW != lastRenderedWidth && !allApps.isEmpty()) {
+                root.post(this::renderGrid);
+            }
+        });
 
         // Top Bar
         LinearLayout header = new LinearLayout(this);
@@ -334,12 +352,12 @@ public class MainActivity extends Activity {
         btn.setFocusable(true);
         btn.setFocusableInTouchMode(false);
         btn.setClickable(true);
-        btn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        btn.setPadding(dp(11), dp(6), dp(11), dp(6));
         btn.setBackground(makeRoundRect(Color.parseColor("#171B24"), Color.parseColor("#252C3A"), dp(1), 18));
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(10);
+        lp.leftMargin = dp(7);
         btn.setLayoutParams(lp);
 
         btn.setOnFocusChangeListener((v, hasFocus) -> {
@@ -364,7 +382,7 @@ public class MainActivity extends Activity {
         }
         if (metaView != null) {
             long availMb = getAvailMemMb();
-            metaView.setText(dateFmt.format(now) + "   ·   可用内存 " + availMb + " MB");
+            metaView.setText(dateFmt.format(now) + " · " + availMb + "MB");
         }
         if (screenModeBtn != null) {
             screenModeBtn.setText(OverscanHelper.isChairActive(this) ? "模式:椅子" : "模式:床上");
@@ -391,36 +409,86 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "未找到 HDMI 入口", Toast.LENGTH_SHORT).show();
     }
 
+    private void triggerFocusUi() {
+        if (launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.FocusActivity")) {
+            return;
+        }
+        try {
+            Intent i = new Intent("com.fengmi.projector.imaging.action.START_FOCUS");
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            sendBroadcast(new Intent("fengos.intent.action.START_FOCUS"));
+        } catch (Throwable ignored) {
+            Toast.makeText(this, "未找到系统对焦组件", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void showScreenModeMenu() {
         boolean isChair = OverscanHelper.isChairActive(this);
+        boolean autoFocus = OverscanHelper.isAutoFocusOnSwitch(this);
         int[] c = OverscanHelper.getChairRect(this);
         int chairPct = Math.round((OverscanHelper.SCREEN_W - c[0] - c[2]) * 100f / OverscanHelper.SCREEN_W);
         String[] items = new String[]{
                 (isChair ? "   " : "✓ ") + "床上模式（原始最大屏幕）",
                 (isChair ? "✓ " : "   ") + "椅子模式（已记忆 · 约 " + chairPct + "% 小屏）",
                 "🎛️ 实时调整「椅子模式」大小与位置（自动记忆）",
+                "🎯 立即对焦（自动对焦 / 方向键手动微调）",
+                "🔍 切换模式后自动呼出对焦：" + (autoFocus ? "已开启" : "已关闭"),
                 "🔄 重置「椅子模式」为默认 72% 居中"
         };
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("投影画面模式（自动记忆）")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0) {
+                        if (OverscanHelper.isAutoFocusOnSwitch(this)) {
+                            pendingFocusTrigger = true;
+                        }
                         if (OverscanHelper.applyBedMode(this)) {
                             updateHeaderInfo();
                             Toast.makeText(this, "已切换到：床上模式（最大原始画面）", Toast.LENGTH_SHORT).show();
+                            if (pendingFocusTrigger) {
+                                mainHandler.postDelayed(() -> {
+                                    if (pendingFocusTrigger) {
+                                        pendingFocusTrigger = false;
+                                        triggerFocusUi();
+                                    }
+                                }, 600);
+                            }
                         } else {
+                            pendingFocusTrigger = false;
                             Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
                         }
                     } else if (which == 1) {
+                        if (OverscanHelper.isAutoFocusOnSwitch(this)) {
+                            pendingFocusTrigger = true;
+                        }
                         if (OverscanHelper.applyChairMode(this)) {
                             updateHeaderInfo();
                             Toast.makeText(this, "已切换到：椅子模式（已记忆小屏）", Toast.LENGTH_SHORT).show();
+                            if (pendingFocusTrigger) {
+                                mainHandler.postDelayed(() -> {
+                                    if (pendingFocusTrigger) {
+                                        pendingFocusTrigger = false;
+                                        triggerFocusUi();
+                                    }
+                                }, 600);
+                            }
                         } else {
+                            pendingFocusTrigger = false;
                             Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
                         }
                     } else if (which == 2) {
                         startActivity(new Intent(this, ScreenAdjustActivity.class));
                     } else if (which == 3) {
+                        triggerFocusUi();
+                    } else if (which == 4) {
+                        boolean next = !OverscanHelper.isAutoFocusOnSwitch(this);
+                        OverscanHelper.setAutoFocusOnSwitch(this, next);
+                        Toast.makeText(this, next ? "已开启：切换床上/椅子模式后自动呼出对焦" : "已关闭切换后自动呼出对焦", Toast.LENGTH_SHORT).show();
+                    } else if (which == 5) {
                         OverscanHelper.saveChairRect(this, OverscanHelper.DEF_L, OverscanHelper.DEF_T, OverscanHelper.DEF_R, OverscanHelper.DEF_B);
                         if (OverscanHelper.isChairActive(this)) {
                             OverscanHelper.applyChairMode(this);
@@ -713,6 +781,13 @@ public class MainActivity extends Activity {
         });
     }
 
+    private int getEffectiveWidthPx() {
+        if (rootLayout != null && rootLayout.getWidth() > 0) {
+            return rootLayout.getWidth();
+        }
+        return OverscanHelper.getVisibleWidth(this);
+    }
+
     private void renderGrid() {
         gridLayout.removeAllViews();
         List<AppEntry> visible = new ArrayList<>();
@@ -733,9 +808,10 @@ public class MainActivity extends Activity {
             modeBanner.setVisibility(View.GONE);
         }
 
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        int totalInnerW = dm.widthPixels - dp(72) - dp(8);
-        int gap = dp(14);
+        int effW = getEffectiveWidthPx();
+        lastRenderedWidth = effW;
+        int totalInnerW = Math.max(dp(320), effW - dp(56) - dp(8));
+        int gap = dp(12);
         int cardW = (totalInnerW - gap * (GRID_COLS - 1)) / GRID_COLS;
         int cardH = Math.round(cardW * 0.62f);
 
@@ -817,10 +893,10 @@ public class MainActivity extends Activity {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setGravity(Gravity.CENTER);
-            box.setPadding(dp(10), dp(10), dp(10), dp(8));
+            box.setPadding(dp(8), dp(6), dp(8), dp(6));
 
             ImageView iv = new ImageView(this);
-            int iconSize = Math.round(cardH * 0.48f);
+            int iconSize = Math.round(cardH * 0.44f);
             LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(iconSize, iconSize);
             if (app.image != null) {
                 iv.setImageBitmap(app.image);
@@ -836,7 +912,7 @@ public class MainActivity extends Activity {
             tv.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tvLp.topMargin = dp(8);
+            tvLp.topMargin = dp(5);
             box.addView(tv, tvLp);
 
             content.addView(box, new FrameLayout.LayoutParams(
