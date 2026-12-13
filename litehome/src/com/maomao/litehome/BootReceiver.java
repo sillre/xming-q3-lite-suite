@@ -13,7 +13,9 @@ public class BootReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
-                || "fengos.intent.action.ACTION_FAST_BOOT".equals(action)) {
+                || Intent.ACTION_USER_UNLOCKED.equals(action)
+                || "fengos.intent.action.ACTION_FAST_BOOT".equals(action)
+                || "fengos.intent.action.FASTBOOT_COMPLETED".equals(action)) {
             Intent launch = new Intent(context, MainActivity.class);
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT

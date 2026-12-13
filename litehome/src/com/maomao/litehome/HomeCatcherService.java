@@ -7,21 +7,42 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.os.UserManager;
 import android.view.accessibility.AccessibilityEvent;
 
 public class HomeCatcherService extends AccessibilityService {
     private static final String ACTION_HOME_SHOWN = "com.maomao.litehome.HOME_SHOWN";
     private static final String ACTION_FAST_BOOT = "fengos.intent.action.ACTION_FAST_BOOT";
+    private static final String ACTION_FAST_BOOT_DONE = "fengos.intent.action.FASTBOOT_COMPLETED";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastLaunchTime = 0L;
     private boolean receiversRegistered = false;
     private volatile boolean homeShownSinceTrigger = false;
 
     private final Runnable delayedLaunch = () -> {
-        if (!homeShownSinceTrigger) {
+        if (!homeShownSinceTrigger && isUserUnlockedSafe()) {
             launchHomeNow();
         }
     };
+
+    private boolean isUserUnlockedSafe() {
+        try {
+            UserManager um = (UserManager) getSystemService(USER_SERVICE);
+            return um == null || um.isUserUnlocked();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private void scheduleBootLaunches() {
+        homeShownSinceTrigger = false;
+        handler.removeCallbacks(delayedLaunch);
+        long[] delays = new long[]{800L, 2500L, 6000L, 11000L, 16000L};
+        for (long d : delays) {
+            handler.postDelayed(delayedLaunch, d);
+        }
+    }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -43,9 +64,14 @@ public class HomeCatcherService extends AccessibilityService {
                 }
                 return;
             }
+            if (Intent.ACTION_USER_UNLOCKED.equals(action)
+                    || ACTION_FAST_BOOT.equals(action)
+                    || ACTION_FAST_BOOT_DONE.equals(action)) {
+                scheduleBootLaunches();
+                return;
+            }
             if (Intent.ACTION_SCREEN_ON.equals(action)
-                    || Intent.ACTION_USER_PRESENT.equals(action)
-                    || ACTION_FAST_BOOT.equals(action)) {
+                    || Intent.ACTION_USER_PRESENT.equals(action)) {
                 homeShownSinceTrigger = false;
                 handler.removeCallbacks(delayedLaunch);
                 handler.postDelayed(delayedLaunch, 600);
@@ -62,19 +88,21 @@ public class HomeCatcherService extends AccessibilityService {
                 IntentFilter filter = new IntentFilter();
                 filter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
                 filter.addAction(ACTION_HOME_SHOWN);
+                filter.addAction(Intent.ACTION_USER_UNLOCKED);
                 filter.addAction(Intent.ACTION_SCREEN_ON);
                 filter.addAction(Intent.ACTION_USER_PRESENT);
                 filter.addAction(ACTION_FAST_BOOT);
+                filter.addAction(ACTION_FAST_BOOT_DONE);
                 registerReceiver(receiver, filter);
                 receiversRegistered = true;
             } catch (Throwable ignored) {
             }
         }
-        // On cold boot, FallbackHome often starts before this service binds.
-        // Proactively bring LiteHome to front once connected (and retry once if boot is still settling).
-        homeShownSinceTrigger = false;
-        handler.postDelayed(delayedLaunch, 400);
-        handler.postDelayed(delayedLaunch, 2500);
+        // On cold boot (within 2 minutes of boot), proactively bring LiteHome to front
+        // once user storage unlocks, without interrupting foreground apps if re-bound later.
+        if (SystemClock.elapsedRealtime() < 120_000L) {
+            scheduleBootLaunches();
+        }
     }
 
     @Override

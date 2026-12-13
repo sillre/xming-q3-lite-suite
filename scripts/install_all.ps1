@@ -9,7 +9,7 @@ adb connect $target
 Start-Sleep -Seconds 2
 
 $apks = @(
-    "1_LiteHome-v1.3-xming-q3.apk",
+    "1_LiteHome-v1.4-xming-q3.apk",
     "2_SimpleLive-TV-ColorEnhance-v1.27.12-v7a.apk",
     "3_FongMi-TVBox-v5.9.3-leanback-v7a.apk"
 )
@@ -28,7 +28,7 @@ foreach ($apkName in $apks) {
     }
 }
 
-Write-Output "Granting WRITE_SECURE_SETTINGS for Bed/Chair screen mode presets & enabling LiteHome Home takeover..."
-adb -s $target shell "pm grant com.maomao.litehome android.permission.WRITE_SECURE_SETTINGS; settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services com.maomao.litehome/com.maomao.litehome.HomeCatcherService; settings put secure accessibility_enabled 1"
+Write-Output "Enabling LiteHome directBootAware Home takeover (zero volume-key lag)..."
+adb -s $target shell "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services com.maomao.litehome/com.maomao.litehome.HomeCatcherService; settings put secure accessibility_enabled 1"
 adb -s $target shell "am start -n com.maomao.litehome/.MainActivity"
 Write-Output "All done!"

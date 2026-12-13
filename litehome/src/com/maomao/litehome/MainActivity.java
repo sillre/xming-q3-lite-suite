@@ -104,12 +104,10 @@ public class MainActivity extends Activity {
     private LinearLayout rootLayout;
     private TextView clockView;
     private TextView metaView;
-    private TextView screenModeBtn;
     private TextView hiddenBtn;
     private TextView modeBanner;
     private GridLayout gridLayout;
     private ScrollView scrollView;
-    private int lastRenderedWidth = 0;
 
     private final List<AppEntry> allApps = new ArrayList<>();
     private final Map<String, Bitmap> imageCache = new HashMap<>();
@@ -141,7 +139,6 @@ public class MainActivity extends Activity {
     };
 
     public static volatile int lastTaskId = -1;
-    private static volatile boolean pendingFocusTrigger = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -167,14 +164,6 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         updateHeaderInfo();
-        if (pendingFocusTrigger) {
-            pendingFocusTrigger = false;
-            mainHandler.postDelayed(this::triggerFocusUi, 350);
-        }
-        int curVisW = getEffectiveWidthPx();
-        if (curVisW > 0 && curVisW != lastRenderedWidth && !allApps.isEmpty()) {
-            renderGrid();
-        }
         if (!receiversRegistered) {
             IntentFilter tf = new IntentFilter();
             tf.addAction(Intent.ACTION_TIME_TICK);
@@ -239,15 +228,9 @@ public class MainActivity extends Activity {
         LinearLayout root = rootLayout;
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#0D0F14"));
-        root.setPadding(dp(28), dp(18), dp(28), dp(14));
+        root.setPadding(dp(36), dp(22), dp(36), dp(16));
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            int newW = right - left;
-            if (newW > 0 && newW != lastRenderedWidth && !allApps.isEmpty()) {
-                root.post(this::renderGrid);
-            }
-        });
 
         // Top Bar
         LinearLayout header = new LinearLayout(this);
@@ -292,9 +275,8 @@ public class MainActivity extends Activity {
 
         actions.addView(makePillButton("投屏", v -> openCast()));
         actions.addView(makePillButton("HDMI", v -> openHdmi()));
-        screenModeBtn = makePillButton("床上大屏", v -> showScreenModeMenu());
-        actions.addView(screenModeBtn);
-        actions.addView(makePillButton("校正/画质", v -> showProjectorMenu()));
+        actions.addView(makePillButton("校正/缩放", v -> showProjectorMenu()));
+        actions.addView(makePillButton("对焦", v -> triggerFocusUi()));
         actions.addView(makePillButton("清理", v -> cleanMemory()));
         hiddenBtn = makePillButton("隐藏管理", v -> {
             showHiddenMode = !showHiddenMode;
@@ -382,10 +364,7 @@ public class MainActivity extends Activity {
         }
         if (metaView != null) {
             long availMb = getAvailMemMb();
-            metaView.setText(dateFmt.format(now) + " · " + availMb + "MB");
-        }
-        if (screenModeBtn != null) {
-            screenModeBtn.setText(OverscanHelper.isChairActive(this) ? "模式:椅子" : "模式:床上");
+            metaView.setText(dateFmt.format(now) + "   ·   可用内存 " + availMb + " MB");
         }
     }
 
@@ -426,84 +405,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showScreenModeMenu() {
-        boolean isChair = OverscanHelper.isChairActive(this);
-        boolean autoFocus = OverscanHelper.isAutoFocusOnSwitch(this);
-        int[] c = OverscanHelper.getChairRect(this);
-        int chairPct = Math.round((OverscanHelper.SCREEN_W - c[0] - c[2]) * 100f / OverscanHelper.SCREEN_W);
-        String[] items = new String[]{
-                (isChair ? "   " : "✓ ") + "床上模式（原始最大屏幕）",
-                (isChair ? "✓ " : "   ") + "椅子模式（已记忆 · 约 " + chairPct + "% 小屏）",
-                "🎛️ 实时调整「椅子模式」大小与位置（自动记忆）",
-                "🎯 立即对焦（自动对焦 / 方向键手动微调）",
-                "🔍 切换模式后自动呼出对焦：" + (autoFocus ? "已开启" : "已关闭"),
-                "🔄 重置「椅子模式」为默认 72% 居中"
-        };
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("投影画面模式（自动记忆）")
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        if (OverscanHelper.isAutoFocusOnSwitch(this)) {
-                            pendingFocusTrigger = true;
-                        }
-                        if (OverscanHelper.applyBedMode(this)) {
-                            updateHeaderInfo();
-                            Toast.makeText(this, "已切换到：床上模式（最大原始画面）", Toast.LENGTH_SHORT).show();
-                            if (pendingFocusTrigger) {
-                                mainHandler.postDelayed(() -> {
-                                    if (pendingFocusTrigger) {
-                                        pendingFocusTrigger = false;
-                                        triggerFocusUi();
-                                    }
-                                }, 600);
-                            }
-                        } else {
-                            pendingFocusTrigger = false;
-                            Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
-                        }
-                    } else if (which == 1) {
-                        if (OverscanHelper.isAutoFocusOnSwitch(this)) {
-                            pendingFocusTrigger = true;
-                        }
-                        if (OverscanHelper.applyChairMode(this)) {
-                            updateHeaderInfo();
-                            Toast.makeText(this, "已切换到：椅子模式（已记忆小屏）", Toast.LENGTH_SHORT).show();
-                            if (pendingFocusTrigger) {
-                                mainHandler.postDelayed(() -> {
-                                    if (pendingFocusTrigger) {
-                                        pendingFocusTrigger = false;
-                                        triggerFocusUi();
-                                    }
-                                }, 600);
-                            }
-                        } else {
-                            pendingFocusTrigger = false;
-                            Toast.makeText(this, "切换失败：请确认已授权 WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show();
-                        }
-                    } else if (which == 2) {
-                        startActivity(new Intent(this, ScreenAdjustActivity.class));
-                    } else if (which == 3) {
-                        triggerFocusUi();
-                    } else if (which == 4) {
-                        boolean next = !OverscanHelper.isAutoFocusOnSwitch(this);
-                        OverscanHelper.setAutoFocusOnSwitch(this, next);
-                        Toast.makeText(this, next ? "已开启：切换床上/椅子模式后自动呼出对焦" : "已关闭切换后自动呼出对焦", Toast.LENGTH_SHORT).show();
-                    } else if (which == 5) {
-                        OverscanHelper.saveChairRect(this, OverscanHelper.DEF_L, OverscanHelper.DEF_T, OverscanHelper.DEF_R, OverscanHelper.DEF_B);
-                        if (OverscanHelper.isChairActive(this)) {
-                            OverscanHelper.applyChairMode(this);
-                        }
-                        Toast.makeText(this, "已重置椅子模式为默认 72% 居中", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
-    }
-
     private void showProjectorMenu() {
         String[] items = new String[]{
-                "手动梯形校正（推荐，比自动更准）",
+                "手动梯形校正与画面缩放（原生硬件）",
                 "自动梯形校正",
-                "电动对焦",
+                "电动对焦（自动 / 手动微调）",
                 "峰米投影与画质设置"
         };
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -781,13 +687,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private int getEffectiveWidthPx() {
-        if (rootLayout != null && rootLayout.getWidth() > 0) {
-            return rootLayout.getWidth();
-        }
-        return OverscanHelper.getVisibleWidth(this);
-    }
-
     private void renderGrid() {
         gridLayout.removeAllViews();
         List<AppEntry> visible = new ArrayList<>();
@@ -808,10 +707,9 @@ public class MainActivity extends Activity {
             modeBanner.setVisibility(View.GONE);
         }
 
-        int effW = getEffectiveWidthPx();
-        lastRenderedWidth = effW;
-        int totalInnerW = Math.max(dp(320), effW - dp(56) - dp(8));
-        int gap = dp(12);
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int totalInnerW = dm.widthPixels - dp(72) - dp(8);
+        int gap = dp(14);
         int cardW = (totalInnerW - gap * (GRID_COLS - 1)) / GRID_COLS;
         int cardH = Math.round(cardW * 0.62f);
 
