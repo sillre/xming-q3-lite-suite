@@ -3,6 +3,7 @@ package com.maomao.litehome;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -64,6 +65,7 @@ public class MainActivity extends Activity {
     private static final String KEY_PINNED = "app_pinned";
     private static final String KEY_HIDDEN = "app_hidden";
     private static final String KEY_INIT_DONE = "init_done_v1";
+    private static final String KEY_WALLPAPER_MODE = "wallpaper_mode";
 
     private static final int GRID_COLS = 5;
 
@@ -102,6 +104,7 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private LinearLayout rootLayout;
+    private ScopeBorderDrawable bgDrawable;
     private TextView clockView;
     private TextView metaView;
     private TextView hiddenBtn;
@@ -227,8 +230,9 @@ public class MainActivity extends Activity {
         rootLayout = new LinearLayout(this);
         LinearLayout root = rootLayout;
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#0D0F14"));
-        root.setPadding(dp(36), dp(22), dp(36), dp(16));
+        bgDrawable = new ScopeBorderDrawable(prefs.getInt(KEY_WALLPAPER_MODE, ScopeBorderDrawable.MODE_SCOPE));
+        root.setBackground(bgDrawable);
+        root.setPadding(dp(36), dp(26), dp(36), dp(20));
         root.setClipChildren(false);
         root.setClipToPadding(false);
 
@@ -312,7 +316,7 @@ public class MainActivity extends Activity {
 
         // Bottom subtle tip
         TextView tip = new TextView(this);
-        tip.setText("长按确认键或按菜单键：置顶 / 排序 / 隐藏应用");
+        tip.setText("校正/缩放内可切换锁边壁纸与全屏校准图  ·  长按确认键/菜单键：置顶 / 排序 / 隐藏");
         tip.setTextColor(Color.parseColor("#475166"));
         tip.setTextSize(11);
         tip.setGravity(Gravity.END);
@@ -405,8 +409,48 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String wallpaperModeLabel(int mode) {
+        if (mode == ScopeBorderDrawable.MODE_CALIBRATE) return "高对比校准网格";
+        if (mode == ScopeBorderDrawable.MODE_DARK) return "极简纯黑";
+        return "瞄准框锁边";
+    }
+
+    private void showWallpaperModePicker() {
+        int cur = prefs.getInt(KEY_WALLPAPER_MODE, ScopeBorderDrawable.MODE_SCOPE);
+        String[] modes = new String[]{
+                "瞄准框锁边（默认，青白边框 + 刻度 + 中心准星）",
+                "高对比校准网格（纯白荧光绿边框 + 满屏方格 + 圆度检查）",
+                "极简纯黑（原版背景）"
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("桌面锁边壁纸样式")
+                .setSingleChoiceItems(modes, cur, (dialog, which) -> {
+                    prefs.edit().putInt(KEY_WALLPAPER_MODE, which).apply();
+                    if (bgDrawable != null) {
+                        bgDrawable.setMode(which);
+                    }
+                    dialog.dismiss();
+                    Toast.makeText(this, "已切换为：" + wallpaperModeLabel(which), Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void showFullscreenCalibration() {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        View v = new View(this);
+        v.setBackground(new ScopeBorderDrawable(ScopeBorderDrawable.MODE_CALIBRATE));
+        v.setFocusable(true);
+        v.setOnClickListener(x -> dlg.dismiss());
+        dlg.setContentView(v, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dlg.show();
+    }
+
     private void showProjectorMenu() {
+        int curMode = prefs.getInt(KEY_WALLPAPER_MODE, ScopeBorderDrawable.MODE_SCOPE);
         String[] items = new String[]{
+                "桌面锁边壁纸：" + wallpaperModeLabel(curMode) + "（切换）",
+                "全屏纯校准图（无图标干扰，按返回退出）",
                 "手动梯形校正与画面缩放（原生硬件）",
                 "自动梯形校正",
                 "电动对焦（自动 / 手动微调）",
@@ -415,14 +459,22 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("投影校正与画质")
                 .setItems(items, (dialog, which) -> {
-                    boolean ok = false;
                     if (which == 0) {
+                        showWallpaperModePicker();
+                        return;
+                    }
+                    if (which == 1) {
+                        showFullscreenCalibration();
+                        return;
+                    }
+                    boolean ok = false;
+                    if (which == 2) {
                         ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.KeystoneActivity");
-                    } else if (which == 1) {
-                        ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.AutoKeystoneActivity");
-                    } else if (which == 2) {
-                        ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.FocusActivity");
                     } else if (which == 3) {
+                        ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.AutoKeystoneActivity");
+                    } else if (which == 4) {
+                        ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.alias.FocusActivity");
+                    } else if (which == 5) {
                         ok = launchComponentInTask("cn.formovie.fengos.settings", "cn.formovie.fengos.settings.ui.activity.MainActivity");
                         if (!ok) {
                             ok = launchComponentInTask("com.fengmi.projector.imaging", "com.fengmi.projector.imaging.access.ImagingFeatureActivity");
@@ -747,7 +799,7 @@ public class MainActivity extends Activity {
         card.setAlpha(app.hidden ? 0.45f : 1.0f);
 
         final int radiusDp = 12;
-        card.setBackground(makeRoundRect(Color.parseColor("#161A23"), Color.parseColor("#232A38"), dp(1), radiusDp));
+        card.setBackground(makeRoundRect(Color.parseColor("#DF121822"), Color.parseColor("#2B3D54"), dp(1), radiusDp));
 
         // Inner clipped content container
         FrameLayout content = new FrameLayout(this);
@@ -819,7 +871,7 @@ public class MainActivity extends Activity {
 
         // Crisp focus border overlay
         final View border = new View(this);
-        border.setBackground(makeRoundRect(Color.TRANSPARENT, Color.parseColor("#F4F7FC"), dp(3), radiusDp));
+        border.setBackground(makeRoundRect(Color.TRANSPARENT, Color.parseColor("#70EEFF"), dp(3), radiusDp));
         border.setVisibility(View.INVISIBLE);
         card.addView(border, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -828,11 +880,11 @@ public class MainActivity extends Activity {
             if (hasFocus) {
                 lastFocusedPkg = app.pkg;
                 border.setVisibility(View.VISIBLE);
-                card.setBackground(makeRoundRect(Color.parseColor("#222938"), Color.parseColor("#F4F7FC"), dp(1), radiusDp));
+                card.setBackground(makeRoundRect(Color.parseColor("#EC1A2433"), Color.parseColor("#C8FBFF"), dp(1), radiusDp));
                 v.animate().scaleX(1.045f).scaleY(1.045f).setDuration(85).start();
             } else {
                 border.setVisibility(View.INVISIBLE);
-                card.setBackground(makeRoundRect(Color.parseColor("#161A23"), Color.parseColor("#232A38"), dp(1), radiusDp));
+                card.setBackground(makeRoundRect(Color.parseColor("#DF121822"), Color.parseColor("#2B3D54"), dp(1), radiusDp));
                 v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(85).start();
             }
         });
